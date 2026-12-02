@@ -1,0 +1,29 @@
+
+# Python virtual environment
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Temporary files
+*.log
+.DS_Store
+
+# User-uploaded/test images
+test_images/
+
+# Processed face images
+processed_faces/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# IDE
+.vscode/
+requirements_backup.txt
