@@ -3,8 +3,10 @@ import streamlit as st
 import pandas as pd
 import tempfile
 import os
+import io
 
-from PIL import Image
+from pathlib import Path
+from PIL import Image, ImageOps
 
 # -----------------------------------
 # PAGE CONFIGURATION
@@ -104,6 +106,20 @@ div.stButton > button:hover {
     color: black;
 }
 
+@media (max-width: 768px) {
+    .block-container {
+        padding: 1rem;
+    }
+
+    .hero h1 {
+        font-size: 30px;
+    }
+
+    .hero p {
+        font-size: 14px;
+    }
+}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -141,6 +157,10 @@ st.divider()
 
 left, right = st.columns([1, 1], gap="large")
 
+uploaded_file = None
+uploaded_bytes = None
+processed_image = None
+
 with left:
 
     st.subheader("📸 Upload Your Photo")
@@ -148,23 +168,53 @@ with left:
     uploaded_file = st.file_uploader(
         "Choose your face image",
         type=["jpg", "jpeg", "png"],
-        help="Upload a clear image with your face visible."
+        help="Upload a clear image with your face visible.",
+        key="face_image_uploader"
     )
 
-    if uploaded_file:
+    if uploaded_file is not None:
 
-        image = Image.open(uploaded_file).convert("RGB")
+        try:
 
-        st.image(
-            image,
-            caption="Your uploaded photo",
-            width=350
-        )
+            # Read uploaded image bytes once
+            uploaded_bytes = uploaded_file.getvalue()
 
-        st.success("Image uploaded successfully!")
+            st.write(
+                f"File size: {len(uploaded_bytes) / 1024:.2f} KB"
+            )
+
+            # Open image
+            processed_image = Image.open(
+                io.BytesIO(uploaded_bytes)
+            )
+
+            # Correct mobile camera orientation
+            processed_image = ImageOps.exif_transpose(
+                processed_image
+            ).convert("RGB")
+
+            # Display uploaded image
+            st.image(
+                processed_image,
+                caption="Your uploaded photo",
+                width=350
+            )
+
+            st.success("Image uploaded successfully!")
+
+        except Exception as e:
+
+            st.error(f"Unable to read image: {str(e)}")
+
+            uploaded_file = None
+            uploaded_bytes = None
+            processed_image = None
 
     else:
-        st.info("Upload an image to discover your Tollywood lookalike.")
+
+        st.info(
+            "Upload an image to discover your Tollywood lookalike."
+        )
 
 
 with right:
@@ -209,9 +259,12 @@ st.divider()
 
 st.subheader("🚀 Find Your Celebrity Lookalike")
 
-if uploaded_file:
+if processed_image is not None:
 
-    if st.button("Find My Tollywood Lookalike"):
+    if st.button(
+        "Find My Tollywood Lookalike",
+        key="predict_button"
+    ):
 
         temp_path = None
 
@@ -221,13 +274,18 @@ if uploaded_file:
                 "Analyzing your face and finding celebrity matches..."
             ):
 
-                # Save uploaded image temporarily
+                # Save normalized image temporarily
                 with tempfile.NamedTemporaryFile(
                     delete=False,
                     suffix=".jpg"
                 ) as temp_file:
 
-                    temp_file.write(uploaded_file.getvalue())
+                    processed_image.save(
+                        temp_file,
+                        format="JPEG",
+                        quality=95
+                    )
+
                     temp_path = temp_file.name
 
                 # Load existing matching function
@@ -240,35 +298,38 @@ if uploaded_file:
                 )
 
                 if results is None or results.empty:
+
                     st.warning(
                         "No matching faces found. Try another image."
                     )
 
                 else:
 
-                    # -----------------------------------
-                    # PREPARE RESULTS
-                    # -----------------------------------
-
+                    # Prepare results
                     results = results.copy()
 
                     results.index.name = "actor"
+
                     results = results.reset_index()
 
-                    # Use the experimentally preferred metric
+                    # Select preferred similarity metric
                     if "top5_mean" in results.columns:
                         score_column = "top5_mean"
+
                     elif "mean_similarity" in results.columns:
                         score_column = "mean_similarity"
+
                     else:
                         score_column = "mean"
 
+                    # Sort results
                     results = results.sort_values(
                         by=score_column,
                         ascending=False
                     ).head(5).reset_index(drop=True)
 
                     st.session_state["results"] = results
+
                     st.session_state["score_column"] = score_column
 
         except Exception as e:
@@ -278,14 +339,13 @@ if uploaded_file:
         finally:
 
             if temp_path and os.path.exists(temp_path):
+
                 os.remove(temp_path)
 
 
+else:
 
-# -----------------------------------
-# DISPLAY TOP 3 CELEBRITY MATCHES
-# -----------------------------------
-
+    st.info("Please upload a photo before starting prediction.")
 
 
 # -----------------------------------
@@ -305,8 +365,6 @@ if "results" in st.session_state:
         unsafe_allow_html=True
     )
 
-    from pathlib import Path
-
     DATASET_DIR = (
         Path(__file__).resolve().parent
         / "dataset"
@@ -318,6 +376,7 @@ if "results" in st.session_state:
     for index, (_, row) in enumerate(results.iterrows()):
 
         actor = str(row["actor"]).strip().lower()
+
         actor_name = actor.replace("_", " ").title()
 
         actor_folder = DATASET_DIR / actor
@@ -328,24 +387,29 @@ if "results" in st.session_state:
 
                 images = sorted([
                     p for p in actor_folder.iterdir()
-                    if p.suffix.lower() in [".jpg", ".jpeg", ".png"]
+                    if p.suffix.lower() in [
+                        ".jpg", ".jpeg", ".png"
+                    ]
                 ])
 
                 if images:
+
                     st.image(
                         str(images[0]),
                         use_container_width=True
                     )
+
                 else:
+
                     st.warning("No images found.")
 
             else:
+
                 st.warning(f"Folder not found: {actor}")
 
             st.markdown(
                 f"### {['🥇', '🥈', '🥉'][index]} {actor_name}"
             )
-
 
 
 # -----------------------------------
